@@ -1393,14 +1393,20 @@ fun mapVerificationActionCodeError(
     }
 }
 
-fun mapFirebaseAuthError(error: Exception): String {
+fun mapFirebaseAuthError(
+    error: Exception,
+    // Sirf change-password jaisi ghair-login jagah ke liye, jahan
+    // purana raw detail (capped) dikhana tay-shuda behavior hai.
+    // Login par hamesha false: raw text kabhi screen par nahi.
+    rawDetailForUnknown: Boolean = false
+): String {
     // User order 28 Dec 2026: har login error par user ko exact
     // wajah user-friendly wording mein mile — raw Firebase text
     // (technical English / error code) kabhi screen par na aaye.
     // Auth logic ko haath nahi lagaya gaya, sirf wording map hai.
     when (error) {
         is TimeoutCancellationException ->
-            return "This is taking too long. Please check your internet connection and try again."
+            return "Request timed out. Please check your internet connection and try again."
         is FirebaseNetworkException ->
             return "No internet connection. Please connect to the internet and try again."
         is FirebaseAuthWeakPasswordException ->
@@ -1469,6 +1475,8 @@ fun mapFirebaseAuthError(error: Exception): String {
             "The email or password is incorrect. Please check both and try again. If you forgot your password, tap 'Forgot password?'."
         error is FirebaseAuthUserCollisionException ->
             "An account already exists with this email address. Please sign in instead, or use a different email."
+        rawDetailForUnknown && error.localizedMessage.orEmpty().isNotBlank() ->
+            error.localizedMessage.orEmpty()
         else ->
             "Sign-in could not be completed. Please check your internet connection and try again."
     }

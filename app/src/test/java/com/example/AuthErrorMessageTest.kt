@@ -6,10 +6,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 // Login error wording (user order 28 Dec 2026): har error code par
 // exact wajah user-friendly wording mein, raw Firebase text kabhi
 // screen par nahi.
+@RunWith(RobolectricTestRunner::class)
 class AuthErrorMessageTest {
 
     private fun authError(code: String) =

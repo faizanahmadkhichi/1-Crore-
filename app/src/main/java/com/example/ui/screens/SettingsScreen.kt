@@ -1916,7 +1916,7 @@ internal fun changePasswordErrorMessage(
         // cap used to render as a bare ellipsis
         // with no instruction.
         capErrorDetailTextOrNull(
-            mapFirebaseAuthError(error)
+            mapFirebaseAuthError(error, rawDetailForUnknown = true)
         ) ?: "Could not change your password. " +
             "Please try again."
     }
