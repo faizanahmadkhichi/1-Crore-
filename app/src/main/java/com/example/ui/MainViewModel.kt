@@ -925,7 +925,11 @@ data class GroupPeriodHistoriesUiState(
     // when this state last finished loading, so re-entering
     // detail/history reuses a fresh load instead of
     // cancelling it and re-fetching every member.
-    val loadedAtMillis: Long = 0L
+    val loadedAtMillis: Long = 0L,
+    // 28 Dec 2026 trace: who loaded this state, so the
+    // reuse guard never serves a previous account's
+    // histories after an auth switch (Round 24 fence).
+    val loadedByUserId: String = ""
 )
 
 /**
@@ -7732,7 +7736,9 @@ class MainViewModel(
         // Retry (force) always reloads.
         if (!force) {
             val current = groupPeriodHistoriesFlow.value
-            if (current.groupId == groupId) {
+            if (current.groupId == groupId &&
+                current.loadedByUserId == currentUserId
+            ) {
                 if (current.isLoading &&
                     openGroupPeriodHistoriesJob?.isActive == true
                 ) {
@@ -7908,7 +7914,7 @@ class MainViewModel(
                 } else {
                     emptyMap()
                 }
-                groupPeriodHistoriesFlow.value = GroupPeriodHistoriesUiState(groupId = groupId, histories = previousHistories, isLoading = true)
+                groupPeriodHistoriesFlow.value = GroupPeriodHistoriesUiState(groupId = groupId, histories = previousHistories, isLoading = true, loadedByUserId = actorUserId)
                 val histories = LinkedHashMap<String, MemberHistoryDoc>()
                 var failures = 0
                 val profile = runCatching { repository.getProfileOnce(actorUserId) }.getOrNull()
@@ -7977,7 +7983,8 @@ class MainViewModel(
                         GroupPeriodHistoriesUiState(
                             groupId = groupId,
                             histories = LinkedHashMap(histories),
-                            isLoading = true
+                            isLoading = true,
+                            loadedByUserId = actorUserId
                         )
                 }
                 val deferredIds = fetchPlan.deferredMembers
@@ -8122,7 +8129,8 @@ class MainViewModel(
                     isLoading = false,
                     errorMessage = if (failures > 0) "Could not load some members' history. Check your connection and try again." else null,
                     deferredMemberCount = freshDeferredIds.size,
-                    loadedAtMillis = System.currentTimeMillis()
+                    loadedAtMillis = System.currentTimeMillis(),
+                    loadedByUserId = actorUserId
                 )
                 // P2-15: MONTH/CUSTOM target completion is judged HERE,
                 // from the authoritative period histories on detail
