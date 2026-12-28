@@ -119,7 +119,10 @@ object LibraryFiles {
         // caller usay foran auto start karay. Warna null.
         @Synchronized
         fun finish(fileId: String): String? {
-            active.remove(fileId)
+            // Fix #4: jo active hi nahi (double finish / ajnabi id)
+            // woh queue se agli file nahi nikaal sakta — warna slot
+            // ginti bigadti aur queued file gum ho sakti thi.
+            if (!active.remove(fileId)) return null
             if (active.size >= maxParallel) return null
             val next = queue.pollFirst() ?: return null
             active += next
@@ -160,6 +163,14 @@ object LibraryFiles {
     // Queue mein lagi files ke pending kaam: jagah khaali hotay hi
     // yahin se auto start hotay hain.
     private val pendingDownloads = mutableMapOf<String, Pair<Context, LibraryFile>>()
+    // Fix #4 (28 Dec 2026 trace): gate aur pendingDownloads do alag
+    // locks par thay. Race: file queue mein admit hui, lekin pending
+    // map mein likhne se pehle doosri download khatam ho gayi —
+    // finish() ne queued id nikaal kar active kar diya, pending
+    // lookup null aaya, file kabhi start na hui aur slot hamesha
+    // ke liye phans gaya (restart tak Queued). Ab admit+pending aur
+    // finish+pending-remove ek hi lock mein atomic hain.
+    private val queueLock = Any()
     @Volatile private var lastFiles: List<LibraryFile> = emptyList()
 
     private fun prefs(context: Context) =
@@ -459,12 +470,16 @@ object LibraryFiles {
 
     fun download(context: Context, file: LibraryFile) {
         val appContext = context.applicationContext
-        when (gate.admit(file.id)) {
+        val admission = synchronized(queueLock) {
+            val result = gate.admit(file.id)
+            if (result == DownloadGate.Admission.QUEUED) {
+                pendingDownloads[file.id] = appContext to file
+            }
+            result
+        }
+        when (admission) {
             DownloadGate.Admission.ALREADY -> return
             DownloadGate.Admission.QUEUED -> {
-                synchronized(pendingDownloads) {
-                    pendingDownloads[file.id] = appContext to file
-                }
                 updateRow(file.id) {
                     it.copy(
                         state = FileState.QUEUED, progressPercent = 0,
@@ -527,13 +542,10 @@ object LibraryFiles {
                 // Complete ho ya fail: jagah khaali, queue ki agli
                 // file khud auto start — fail wali Retry par rukti
                 // hai, queue aage barhti rehti hai.
-                val nextId = gate.finish(file.id)
-                if (nextId != null) {
-                    val next = synchronized(pendingDownloads) {
-                        pendingDownloads.remove(nextId)
-                    }
-                    if (next != null) startDownload(next.first, next.second)
+                val next = synchronized(queueLock) {
+                    gate.finish(file.id)?.let { pendingDownloads.remove(it) }
                 }
+                if (next != null) startDownload(next.first, next.second)
             }
         }
     }

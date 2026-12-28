@@ -331,6 +331,24 @@ class LibraryFilesTest {
     }
 
     @Test
+    fun `queue race - double ya ajnabi finish queued file gum nahi karta`() {
+        val gate = LibraryFiles.DownloadGate()
+        gate.admit("file-a")
+        gate.admit("file-b")
+        gate.admit("file-c")
+        // Ajnabi/double finish queue ko haath nahi lagata.
+        assertEquals(null, gate.finish("file-x"))
+        assertEquals(listOf("file-c"), gate.queuedIds())
+        assertEquals(2, gate.activeCount())
+        // Asal finish par c auto start, phir wohi finish dobara
+        // kuch nahi nikaalta.
+        assertEquals("file-c", gate.finish("file-a"))
+        assertEquals(null, gate.finish("file-a"))
+        assertEquals(2, gate.activeCount())
+        assertEquals(emptyList<String>(), gate.queuedIds())
+    }
+
+    @Test
     fun `sha aur size format`() {
         assertEquals(
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
