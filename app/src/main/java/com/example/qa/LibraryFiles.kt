@@ -574,9 +574,11 @@ object LibraryFiles {
     internal suspend fun downloadLibraryFile(
         context: Context,
         file: LibraryFile,
-        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        // fetch onProgress se pehle: call site trailing lambda
+        // onProgress ke liye hai, aakhri parameter se bandhta hai.
         fetch: (String, Int, (Long, Long) -> Unit) -> ByteArray? =
-            { url, bytes, progress -> downloadBytes(url, bytes, progress) }
+            { url, bytes, progress -> downloadBytes(url, bytes, progress) },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): Boolean {
         val db = AppDatabase.getInstance(context)
         val installed = installedVersion(context, file.id)
