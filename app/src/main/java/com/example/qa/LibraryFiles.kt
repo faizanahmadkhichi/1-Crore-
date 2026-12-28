@@ -268,6 +268,40 @@ object LibraryFiles {
         )
     }
 
+    // ---- Bundled base (offline fresh install) -----------------------
+    // Fix #2 (28 Dec 2026 trace): list sirf server manifest se banti
+    // thi — net band + fresh install par httpGetText null, lastFiles
+    // khaali, rows khaali; bundled starter ki "Downloaded" row bhi
+    // nahi dikhti thi halanke data APK ke andar hai. Ab list ki
+    // bunyaad bundled manifest (assets/local-data/manifest.json) hai,
+    // server list us par merge hoti hai: server ki entry jeet-ti hai,
+    // duplicate row kabhi nahi banti.
+    @Volatile private var bundledCache: List<LibraryFile>? = null
+
+    internal fun bundledFiles(context: Context): List<LibraryFile> {
+        bundledCache?.let { return it }
+        val text = runCatching {
+            context.applicationContext.assets.open("local-data/manifest.json")
+                .bufferedReader().use { it.readText() }
+        }.getOrNull() ?: return emptyList()
+        val files = parseLibrary(text)
+        if (files.isNotEmpty()) bundledCache = files
+        return files
+    }
+
+    internal fun mergeFiles(
+        base: List<LibraryFile>,
+        server: List<LibraryFile>
+    ): List<LibraryFile> {
+        if (server.isEmpty()) return base
+        val serverIds = server.mapTo(mutableSetOf()) { it.id }
+        val baseOnly = base.filter { it.id !in serverIds }
+        // Bundled starter hamesha pehle, baqi server ki tartib mein.
+        val starter = baseOnly.firstOrNull { it.id == STARTER_ID }
+        return listOfNotNull(starter) + server +
+            baseOnly.filter { it.id != STARTER_ID }
+    }
+
     // ---- List refresh + notifications -------------------------------
 
     fun refreshList(context: Context) {
@@ -275,16 +309,25 @@ object LibraryFiles {
         scope.launch {
             _loading.value = true
             try {
+                // Offline fresh install par bhi bundled starter row
+                // foran dikhe — server ka intezaar nahi.
+                val base = bundledFiles(appContext)
+                if (base.isNotEmpty() && _rows.value.isEmpty()) {
+                    publishRows(appContext, mergeFiles(base, lastFiles))
+                }
                 val text = httpGetText(LocalDataSync.MANIFEST_URL)
                 if (text != null) {
-                    val files = parseLibrary(text)
-                    if (files.isNotEmpty()) {
+                    val serverFiles = parseLibrary(text)
+                    if (serverFiles.isNotEmpty()) {
+                        val files = mergeFiles(base, serverFiles)
                         lastFiles = files
                         publishRows(appContext, files)
                         notifyNewOrUpdated(appContext, files)
                     }
                 } else if (lastFiles.isNotEmpty()) {
-                    publishRows(appContext, lastFiles)
+                    publishRows(appContext, mergeFiles(base, lastFiles))
+                } else if (base.isNotEmpty()) {
+                    publishRows(appContext, base)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -303,9 +346,17 @@ object LibraryFiles {
         val appContext = context.applicationContext
         scope.launch {
             try {
-                val text = httpGetText(LocalDataSync.MANIFEST_URL) ?: return@launch
-                val files = parseLibrary(text)
-                if (files.isEmpty()) return@launch
+                val base = bundledFiles(appContext)
+                val text = httpGetText(LocalDataSync.MANIFEST_URL)
+                if (text == null) {
+                    if (base.isNotEmpty() && _rows.value.isEmpty()) {
+                        publishRows(appContext, mergeFiles(base, lastFiles))
+                    }
+                    return@launch
+                }
+                val serverFiles = parseLibrary(text)
+                if (serverFiles.isEmpty()) return@launch
+                val files = mergeFiles(base, serverFiles)
                 lastFiles = files
                 publishRows(appContext, files)
                 notifyNewOrUpdated(appContext, files)
@@ -319,7 +370,16 @@ object LibraryFiles {
 
     private suspend fun publishRows(context: Context, files: List<LibraryFile>) {
         val db = AppDatabase.getInstance(context)
-        val starterLocal = db.localDataMetaDao().getMeta(LocalDataSync.KEY_STARTER)?.version ?: 0
+        // Bundled starter APK ke andar hai: fresh install par DB meta
+        // abhi 0 ho sakta hai (import chal raha ho), phir bhi row
+        // "Downloaded" hai, "Download" nahi. Downloaded naya version
+        // (meta zyada) hamesha jeet-ta hai.
+        val bundledStarterVersion = bundledFiles(context)
+            .firstOrNull { it.id == STARTER_ID }?.version ?: 0
+        val starterLocal = maxOf(
+            db.localDataMetaDao().getMeta(LocalDataSync.KEY_STARTER)?.version ?: 0,
+            bundledStarterVersion
+        )
         val current = _rows.value.associateBy { it.file.id }
         _rows.value = files.map { file ->
             val installed = if (file.id == STARTER_ID) starterLocal

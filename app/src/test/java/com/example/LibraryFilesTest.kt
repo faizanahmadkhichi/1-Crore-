@@ -121,6 +121,47 @@ class LibraryFilesTest {
     }
 
     @Test
+    fun `offline fresh install - bundled manifest se starter row, library khaali`() {
+        // Bundled manifest ki shakal: files.starter hai, library
+        // array nahi. Net band ho to yehi list ki bunyaad hai.
+        val bundled = """
+            {"version":14,"files":{"starter":{
+              "url":"https://example.com/starter-v14.json.gz",
+              "sha256":"${"b".repeat(64)}","bytes":3478688,
+              "entries":{"qa":2220,"notes":1553,"books":4276}}}}
+        """.trimIndent()
+        val base = LibraryFiles.parseLibrary(bundled)
+        assertEquals(listOf("starter"), base.map { it.id })
+        assertEquals(
+            LibraryFiles.FileState.DOWNLOADED,
+            LibraryFiles.rowState(base[0], installed = base[0].version)
+        )
+        // Server na mile to merge bunyaad hi wapas kare.
+        assertEquals(base, LibraryFiles.mergeFiles(base, emptyList()))
+    }
+
+    @Test
+    fun `merge - server entry jeet-ti hai, duplicate row nahi banti`() {
+        val base = listOf(
+            LibraryFiles.LibraryFile(
+                id = "starter", title = "Books, Notes & Answers",
+                description = "bundled", version = 14, bytes = 100,
+                sha256 = "b".repeat(64),
+                url = "https://example.com/starter-v14.json.gz",
+                entries = 8049, bundled = true
+            )
+        )
+        val serverStarter = base[0].copy(version = 15, bundled = false)
+        val merged = LibraryFiles.mergeFiles(base, listOf(file(2, 50), serverStarter))
+        assertEquals(listOf("namaz-qa", "starter"), merged.map { it.id })
+        assertEquals(15, merged[1].version)
+        // Server par starter na ho to bundled starter pehle aata hai.
+        val mergedNoStarter = LibraryFiles.mergeFiles(base, listOf(file(2, 50)))
+        assertEquals(listOf("starter", "namaz-qa"), mergedNoStarter.map { it.id })
+        assertEquals(14, mergedNoStarter[0].version)
+    }
+
+    @Test
     fun `full import phir delta update - sirf badla hissa lagta hai`() = runBlocking {
         val v1 = file(version = 1, entries = 3)
         assertTrue(LibraryFiles.importFullFile(db, v1, qaJson(listOf("a", "b", "c"))))
