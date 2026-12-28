@@ -175,7 +175,7 @@ internal val NESTED_TAB_SUB_ROUTES = listOf(
 internal fun verificationFailureMessage(
     error: Exception
 ): String =
-    capErrorDetailTextOrNull(mapFirebaseAuthError(error))
+    capErrorDetailTextOrNull(mapFirebaseAuthError(error, rawDetailForUnknown = true))
         ?: "Could not verify your email. " +
             "Please try requesting a new " +
             "verification email."

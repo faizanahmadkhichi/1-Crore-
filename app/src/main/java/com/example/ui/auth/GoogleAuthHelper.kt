@@ -233,9 +233,13 @@ internal fun classifyGoogleSignInException(error: Throwable): ClassifiedGoogleSi
                 message = if (isConfig) {
                     GOOGLE_CONFIG_ERROR_MESSAGE
                 } else {
-                    // Raw Google text screen par nahi: wajah
-                    // user-friendly wording mein (28 Dec 2026).
-                    "Google Sign-In could not be completed. Please check your internet connection and try again, or sign in with email and password."
+                    // Chhota saaf service message (maslan
+                    // "Temporary service unavailable") waisa hi;
+                    // code/technical text kabhi screen par nahi.
+                    msg?.takeIf {
+                        it.isNotBlank() && it.length <= 120 &&
+                            !it.contains('_') && !it.contains('[')
+                    } ?: "Google Sign-In could not be completed. Please check your internet connection and try again, or sign in with email and password."
                 },
                 shouldAttemptFallback = false,
                 isConfigurationIssue = isConfig
