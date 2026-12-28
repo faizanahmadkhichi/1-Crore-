@@ -203,6 +203,47 @@ class LibraryFilesTest {
     }
 
     @Test
+    fun `kharab delta - poori file fallback se update ho jata hai`() = runBlocking {
+        fun gz(text: String): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(out).use {
+                it.write(text.toByteArray(Charsets.UTF_8))
+            }
+            return out.toByteArray()
+        }
+        // v1 pehle se installed hai (prefs + asal DB rows).
+        context.getSharedPreferences("one_crore_library_files", Context.MODE_PRIVATE)
+            .edit().putInt("installed_namaz-qa", 1).commit()
+        val realDb = AppDatabase.getInstance(context)
+        val v1 = file(version = 1, entries = 2)
+        assertTrue(LibraryFiles.importFullFile(realDb, v1, qaJson(listOf("a", "b"))))
+
+        // v2: delta kharab hai (SHA match nahi hoga), poori file theek.
+        val fullGz = gz(qaJson(listOf("a", "b", "c"), answerSuffix = " v2"))
+        val badDeltaGz = gz("""{"kind":"delta","fileId":"namaz-qa","toVersion":2,"upserts":[],"deletes":[]}""")
+        val v2 = file(version = 2, entries = 3).copy(
+            bytes = fullGz.size,
+            sha256 = LibraryFiles.sha256Hex(fullGz),
+            deltaFromVersion = 1,
+            deltaUrl = "https://example.com/namaz-delta.json.gz",
+            deltaBytes = badDeltaGz.size,
+            deltaSha256 = "0".repeat(64)
+        )
+        val fetched = mutableListOf<String>()
+        val ok = LibraryFiles.downloadLibraryFile(context, v2, fetch = { url, _, _ ->
+            fetched += url
+            if (url.contains("delta")) badDeltaGz else fullGz
+        })
+        assertTrue(ok)
+        // Pehle delta try hua, phir poori file — Retry par atakna khatam.
+        assertEquals(2, fetched.size)
+        assertTrue(fetched[0].contains("delta"))
+        assertEquals(3, realDb.localQaDao().countByIdPrefix("lib:namaz-qa:"))
+        assertEquals("Jawab a v2", realDb.localQaDao().getById("lib:namaz-qa:a")?.answer)
+        realDb.localQaDao().deleteByIdPrefix("lib:namaz-qa:")
+    }
+
+    @Test
     fun `full import count mismatch reject`() = runBlocking {
         val v1 = file(version = 1, entries = 5)
         assertFalse(LibraryFiles.importFullFile(db, v1, qaJson(listOf("a", "b"))))

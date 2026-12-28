@@ -552,28 +552,45 @@ object LibraryFiles {
         }
     }
 
-    // Delta mumkin ho to sirf delta, warna poori file. Dono surat
-    // mein verify pehle, transaction baad mein — purana data mehfooz.
+    // Delta mumkin ho to pehle sirf delta. Fix #3 (28 Dec 2026
+    // trace): delta ke har fail raaste (download null, SHA mismatch,
+    // gunzip fail, import reject) par pehle seedha false wapas aata
+    // tha — Retry wohi kharab delta dobara mangta, user atak jata.
+    // Ab delta fail ho to poori file ka fallback chalta hai, wohi
+    // size/SHA/count verify + transaction import ke saath. Purana
+    // data har haal mein mehfooz: verify database badalne se pehle.
     internal suspend fun downloadLibraryFile(
         context: Context,
         file: LibraryFile,
-        onProgress: (Long, Long) -> Unit = { _, _ -> }
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        fetch: (String, Int, (Long, Long) -> Unit) -> ByteArray? =
+            { url, bytes, progress -> downloadBytes(url, bytes, progress) }
     ): Boolean {
         val db = AppDatabase.getInstance(context)
         val installed = installedVersion(context, file.id)
         val useDelta = installed > 0 && file.deltaFromVersion == installed &&
             file.deltaUrl.isNotEmpty()
-        return if (useDelta) {
-            val gz = downloadBytes(file.deltaUrl, file.deltaBytes, onProgress) ?: return false
-            if (sha256Hex(gz) != file.deltaSha256) return false
-            val json = gunzipToString(gz) ?: return false
-            importDelta(db, file, json)
-        } else {
-            val gz = downloadBytes(file.url, file.bytes, onProgress) ?: return false
-            if (sha256Hex(gz) != file.sha256) return false
-            val json = gunzipToString(gz) ?: return false
-            importFullFile(db, file, json)
+        if (useDelta && tryDelta(db, file, onProgress, fetch)) return true
+        if (useDelta) {
+            Log.w(TAG, "Delta fail for ${file.id} v${file.version}; poori file fallback")
+            onProgress(0L, file.bytes.toLong())
         }
+        val gz = fetch(file.url, file.bytes, onProgress) ?: return false
+        if (sha256Hex(gz) != file.sha256) return false
+        val json = gunzipToString(gz) ?: return false
+        return importFullFile(db, file, json)
+    }
+
+    private suspend fun tryDelta(
+        db: AppDatabase,
+        file: LibraryFile,
+        onProgress: (Long, Long) -> Unit,
+        fetch: (String, Int, (Long, Long) -> Unit) -> ByteArray?
+    ): Boolean {
+        val gz = fetch(file.deltaUrl, file.deltaBytes, onProgress) ?: return false
+        if (sha256Hex(gz) != file.deltaSha256) return false
+        val json = gunzipToString(gz) ?: return false
+        return importDelta(db, file, json)
     }
 
     internal fun prefixedId(fileId: String, entryId: String): String =
