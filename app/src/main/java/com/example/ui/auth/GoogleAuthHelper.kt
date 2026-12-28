@@ -233,8 +233,9 @@ internal fun classifyGoogleSignInException(error: Throwable): ClassifiedGoogleSi
                 message = if (isConfig) {
                     GOOGLE_CONFIG_ERROR_MESSAGE
                 } else {
-                    msg?.takeIf { it.isNotBlank() }
-                        ?: "Google Sign-In failed. Please check your internet connection and try again."
+                    // Raw Google text screen par nahi: wajah
+                    // user-friendly wording mein (28 Dec 2026).
+                    "Google Sign-In could not be completed. Please check your internet connection and try again, or sign in with email and password."
                 },
                 shouldAttemptFallback = false,
                 isConfigurationIssue = isConfig
@@ -247,8 +248,7 @@ internal fun classifyGoogleSignInException(error: Throwable): ClassifiedGoogleSi
                 message = if (isConfig) {
                     GOOGLE_CONFIG_ERROR_MESSAGE
                 } else {
-                    error.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "Google Sign-In failed. Please check your internet connection."
+                    "Google Sign-In could not be completed. Please check your internet connection and try again, or sign in with email and password."
                 },
                 shouldAttemptFallback = false,
                 isConfigurationIssue = isConfig

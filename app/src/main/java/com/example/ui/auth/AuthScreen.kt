@@ -86,6 +86,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuthActionCodeException
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
@@ -1393,28 +1394,82 @@ fun mapVerificationActionCodeError(
 }
 
 fun mapFirebaseAuthError(error: Exception): String {
-    return when (error) {
-        // Round 1 A-P2-3: timeouts from runAuthWithTimeout.
-        is TimeoutCancellationException -> "Request timed out. Please check your internet connection and try again."
-        is FirebaseNetworkException -> "No internet connection. Please connect and try again."
-        is FirebaseAuthInvalidUserException -> "No account found for this email address."
-        is FirebaseAuthInvalidCredentialsException -> "Incorrect email or password. Please check and try again."
-        is FirebaseAuthUserCollisionException -> "This email or credential is already linked to an account."
-        is FirebaseAuthWeakPasswordException -> "Password is too weak. Please use at least 6 characters."
+    // User order 28 Dec 2026: har login error par user ko exact
+    // wajah user-friendly wording mein mile — raw Firebase text
+    // (technical English / error code) kabhi screen par na aaye.
+    // Auth logic ko haath nahi lagaya gaya, sirf wording map hai.
+    when (error) {
+        is TimeoutCancellationException ->
+            return "This is taking too long. Please check your internet connection and try again."
+        is FirebaseNetworkException ->
+            return "No internet connection. Please connect to the internet and try again."
+        is FirebaseAuthWeakPasswordException ->
+            return "Your password is too weak. Please use at least 6 characters, with letters and numbers."
         is FirebaseAuthRecentLoginRequiredException ->
-            "For security, please sign out and sign back in before completing this action."
-        else -> {
-            val msg = error.localizedMessage.orEmpty()
-            when {
-                msg.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ->
-                    "Incorrect email or password. Please check and try again."
-                msg.contains("TOO_MANY_ATTEMPTS_TRY_LATER", ignoreCase = true) ->
-                    "Too many attempts. Please wait a moment and try again."
-                msg.contains("PROVIDER_ALREADY_LINKED", ignoreCase = true) ->
-                    "A password is already linked to this account."
-                msg.isNotBlank() -> msg
-                else -> "Authentication failed. Please try again."
-            }
-        }
+            return "For your security, please sign out and sign in again, then try this once more."
+        else -> Unit
+    }
+    val code = (error as? FirebaseAuthException)?.errorCode.orEmpty().uppercase()
+    val msg = error.localizedMessage.orEmpty().uppercase()
+    fun has(vararg tokens: String) = tokens.any { code == it || msg.contains(it) }
+    return when {
+        has("ERROR_INVALID_EMAIL", "INVALID_EMAIL") ->
+            "This email address does not look correct. Please check it and try again."
+        has("ERROR_MISSING_EMAIL") ->
+            "Please enter your email address."
+        has("ERROR_MISSING_PASSWORD") ->
+            "Please enter your password."
+        has("ERROR_USER_NOT_FOUND", "USER_NOT_FOUND") ->
+            "No account was found for this email address. Please check the email, or create a new account."
+        has(
+            "ERROR_WRONG_PASSWORD", "WRONG_PASSWORD",
+            "ERROR_INVALID_CREDENTIAL", "INVALID_LOGIN_CREDENTIALS",
+            "INVALID_PASSWORD"
+        ) ->
+            "The email or password is incorrect. Please check both and try again. If you forgot your password, tap 'Forgot password?'."
+        has("ERROR_USER_DISABLED", "USER_DISABLED") ->
+            "This account has been disabled. Please contact support for help."
+        has("ERROR_EMAIL_ALREADY_IN_USE", "EMAIL_EXISTS", "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL") ->
+            "An account already exists with this email address. Please sign in instead, or use a different email."
+        has("ERROR_CREDENTIAL_ALREADY_IN_USE", "PROVIDER_ALREADY_LINKED") ->
+            "This sign-in method is already linked to an account. Please sign in with that account."
+        has("ERROR_WEAK_PASSWORD", "WEAK_PASSWORD") ->
+            "Your password is too weak. Please use at least 6 characters, with letters and numbers."
+        has("ERROR_TOO_MANY_REQUESTS", "TOO_MANY_ATTEMPTS_TRY_LATER", "TOO_MANY_ATTEMPTS") ->
+            "Too many attempts. For your security, sign-in is paused for a while. Please wait a few minutes and try again."
+        has("ERROR_NETWORK_REQUEST_FAILED", "NETWORK_ERROR") ->
+            "No internet connection. Please connect to the internet and try again."
+        has("ERROR_OPERATION_NOT_ALLOWED", "OPERATION_NOT_ALLOWED") ->
+            "This sign-in method is not enabled right now. Please try another way to sign in."
+        has("ERROR_REQUIRES_RECENT_LOGIN", "CREDENTIAL_TOO_OLD_LOGIN_AGAIN") ->
+            "For your security, please sign out and sign in again, then try this once more."
+        has("ERROR_USER_TOKEN_EXPIRED", "TOKEN_EXPIRED", "ERROR_INVALID_USER_TOKEN") ->
+            "Your session has expired. Please sign in again."
+        has("ERROR_USER_MISMATCH") ->
+            "This is a different account than the one signed in. Please sign in with the correct account."
+        has("ERROR_EXPIRED_ACTION_CODE") ->
+            "This link has expired. Please request a new one and try again."
+        has("ERROR_INVALID_ACTION_CODE") ->
+            "This link has already been used or is not valid. Please request a new one."
+        has("ERROR_INVALID_CONTINUE_URI", "ERROR_MISSING_CONTINUE_URI", "ERROR_UNAUTHORIZED_CONTINUE_URI") ->
+            "This link could not be opened. Please request a new one from the app."
+        has("ERROR_QUOTA_EXCEEDED", "QUOTA_EXCEEDED") ->
+            "Too many requests right now. Please wait a while and try again."
+        has("ERROR_APP_NOT_AUTHORIZED", "ERROR_INVALID_API_KEY", "API_KEY_NOT_VALID") ->
+            "Sign-in could not verify this app build. Please update the app, or try again later."
+        has("ERROR_REJECTED_CREDENTIAL", "ERROR_INVALID_ID_TOKEN", "INVALID_ID_TOKEN") ->
+            "Google could not verify your sign-in. Please try again, or sign in with email and password."
+        has("ERROR_WEB_STORAGE_UNSUPPORTED") ->
+            "Sign-in is not supported in this browser or WebView. Please update it and try again."
+        has("ERROR_INTERNAL_ERROR", "INTERNAL_ERROR") ->
+            "Something went wrong on our side. Please try again in a few minutes."
+        error is FirebaseAuthInvalidUserException ->
+            "No account was found for this email address. Please check the email, or create a new account."
+        error is FirebaseAuthInvalidCredentialsException ->
+            "The email or password is incorrect. Please check both and try again. If you forgot your password, tap 'Forgot password?'."
+        error is FirebaseAuthUserCollisionException ->
+            "An account already exists with this email address. Please sign in instead, or use a different email."
+        else ->
+            "Sign-in could not be completed. Please check your internet connection and try again."
     }
 }
